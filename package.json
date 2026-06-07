@@ -1,0 +1,23 @@
+{
+  "name": "bonos-fase1",
+  "version": "1.0.0",
+  "description": "Fase 1 - Sistema de bonos (EuroCC / BonoDeuda) sobre SPL Token en Solana",
+  "private": true,
+  "scripts": {
+    "dev": "ts-node src/main.ts",
+    "balance": "ts-node src/balance.ts",
+    "compra": "ts-node src/compra.ts",
+    "transfer": "ts-node src/transfer.ts",
+    "cupon": "ts-node src/pago-cupon.ts",
+    "test": "npm run dev && npm run balance && npm run compra && npm run transfer && npm run cupon && npm run balance"
+  },
+  "dependencies": {
+    "@solana/spl-token": "^0.4.9",
+    "@solana/web3.js": "^1.95.4"
+  },
+  "devDependencies": {
+    "@types/node": "^20.14.0",
+    "ts-node": "^10.9.2",
+    "typescript": "^5.5.4"
+  }
+}

@@ -1,0 +1,39 @@
+# Dependencias
+node_modules/
+
+# Fase 1 (scripts SPL)
+wallets/
+token-info.json
+dist/
+
+# Solana / Anchor
+test-ledger/
+.anchor/
+target/
+**/*.rs.bk
+
+# Claves y secretos
+*.env
+.env
+.env.local
+.env.*.local
+keypairs/
+faucet-keypair.json
+
+# Next.js
+web/.next/
+web/out/
+web/next-env.d.ts
+
+# MCP
+mcp/dist/
+
+# Logs / SO
+*.log
+.DS_Store
+Thumbs.db
+
+
+# Recursos
+recursos/
+README-FASE-2.md

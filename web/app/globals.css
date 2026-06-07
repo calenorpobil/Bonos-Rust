@@ -1,0 +1,16 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: light dark;
+}
+
+body {
+  @apply bg-slate-50 text-slate-900 antialiased;
+}
+
+/* Ajustes del botón del wallet adapter para integrarlo con el tema. */
+.wallet-adapter-button {
+  @apply !bg-brand hover:!bg-brand-dark !rounded-lg !h-10 !text-sm;
+}
