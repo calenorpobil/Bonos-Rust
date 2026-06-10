@@ -1,4 +1,4 @@
-//! bon_program — Marketplace de bonos con escrow vía PDA y compra atómica.
+﻿//! bon_program — Marketplace de bonos con escrow vía PDA y compra atómica.
 //!
 //! Concepto central (objetivo formativo): el listado de bonos se custodia en una
 //! cuenta **escrow** que es una *Associated Token Account* propiedad de una **PDA**
@@ -16,7 +16,7 @@ use anchor_spl::token::{
     self, CloseAccount, Mint, Token, TokenAccount, TransferChecked,
 };
 
-declare_id!("BvaUCFmT6fnxLc23my7mAdfL3QSXzeYbVKYtEPJY8HWQ");
+declare_id!("ApaCC2fkZHYkwxSFwBUf6n2P1gQSqMcy5TfyoBvTRvt7");
 
 /// Seed raíz de la PDA del listado.
 pub const LISTING_SEED: &[u8] = b"listing";
@@ -354,8 +354,8 @@ pub struct PurchaseBond<'info> {
     #[account(mut, address = listing.issuer @ BonError::Unauthorized)]
     pub issuer: UncheckedAccount<'info>,
 
-    pub bond_mint: Account<'info, Mint>,
-    pub payment_mint: Account<'info, Mint>,
+    pub bond_mint: Box<Account<'info, Mint>>,
+    pub payment_mint: Box<Account<'info, Mint>>,
 
     #[account(
         mut,
@@ -364,14 +364,14 @@ pub struct PurchaseBond<'info> {
         seeds = [LISTING_SEED, listing.issuer.as_ref(), bond_mint.key().as_ref()],
         bump = listing.bump,
     )]
-    pub listing: Account<'info, BondListing>,
+    pub listing: Box<Account<'info, BondListing>>,
 
     #[account(
         mut,
         associated_token::mint = bond_mint,
         associated_token::authority = listing,
     )]
-    pub escrow: Account<'info, TokenAccount>,
+    pub escrow: Box<Account<'info, TokenAccount>>,
 
     /// ATA de bonos del comprador (se crea si no existe).
     #[account(
@@ -380,7 +380,7 @@ pub struct PurchaseBond<'info> {
         associated_token::mint = bond_mint,
         associated_token::authority = buyer,
     )]
-    pub buyer_bond_ata: Account<'info, TokenAccount>,
+    pub buyer_bond_ata: Box<Account<'info, TokenAccount>>,
 
     /// ATA de stablecoin del comprador (origen del pago).
     #[account(
@@ -388,7 +388,7 @@ pub struct PurchaseBond<'info> {
         associated_token::mint = payment_mint,
         associated_token::authority = buyer,
     )]
-    pub buyer_payment_ata: Account<'info, TokenAccount>,
+    pub buyer_payment_ata: Box<Account<'info, TokenAccount>>,
 
     /// ATA de stablecoin del emisor (destino del pago; se crea si no existe).
     #[account(
@@ -397,7 +397,7 @@ pub struct PurchaseBond<'info> {
         associated_token::mint = payment_mint,
         associated_token::authority = issuer,
     )]
-    pub issuer_payment_ata: Account<'info, TokenAccount>,
+    pub issuer_payment_ata: Box<Account<'info, TokenAccount>>,
 
     pub token_program: Program<'info, Token>,
     pub associated_token_program: Program<'info, AssociatedToken>,

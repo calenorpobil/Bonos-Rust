@@ -20,6 +20,11 @@ export function Header() {
   const { connection } = useConnection();
   const { publicKey } = useWallet();
   const [sol, setSol] = useState<number | null>(null);
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -57,7 +62,7 @@ export function Header() {
           ))}
         </nav>
         <div className="ml-auto flex items-center gap-3">
-          {publicKey && (
+          {mounted && publicKey && (
             <div className="hidden text-right sm:block">
               <div className="text-xs text-slate-500">{shortAddr(publicKey.toBase58())}</div>
               <div className="text-sm font-semibold">
@@ -65,7 +70,11 @@ export function Header() {
               </div>
             </div>
           )}
-          <WalletMultiButton />
+          {mounted ? (
+            <WalletMultiButton />
+          ) : (
+            <div className="h-[48px] w-[160px] rounded-md bg-slate-100" />
+          )}
         </div>
       </div>
     </header>

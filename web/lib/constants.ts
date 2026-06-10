@@ -1,4 +1,4 @@
-import { clusterApiUrl } from "@solana/web3.js";
+﻿import { clusterApiUrl } from "@solana/web3.js";
 
 /** Endpoint RPC del validador local (configurable por entorno). */
 export const RPC_URL =
@@ -7,7 +7,7 @@ export const RPC_URL =
 /** Program ID del programa Anchor desplegado. */
 export const PROGRAM_ID_STR =
   process.env.NEXT_PUBLIC_PROGRAM_ID ||
-  "BvaUCFmT6fnxLc23my7mAdfL3QSXzeYbVKYtEPJY8HWQ";
+  "ApaCC2fkZHYkwxSFwBUf6n2P1gQSqMcy5TfyoBvTRvt7";
 
 /** Fallback (no usado en localnet) por si se apunta a un cluster público. */
 export const FALLBACK_DEVNET = clusterApiUrl("devnet");

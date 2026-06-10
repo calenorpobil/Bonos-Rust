@@ -1,12 +1,12 @@
-[toolchain]
-solana_version = "2.3.6"
+﻿[toolchain]
+solana_version = "4.0.2"
 
 [features]
 resolution = true
 skip-lint = false
 
 [programs.localnet]
-bon_program = "BvaUCFmT6fnxLc23my7mAdfL3QSXzeYbVKYtEPJY8HWQ"
+bon_program = "ApaCC2fkZHYkwxSFwBUf6n2P1gQSqMcy5TfyoBvTRvt7"
 
 [registry]
 url = "https://api.apr.dev"
