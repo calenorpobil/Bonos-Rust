@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "bonos": {
+      "command": "wsl",
+      "args": [
+        "bash",
+        "-lc",
+        "cd /mnt/c/Users/Carlos/Documents/proyectos/CodeCrypto/Bonos/mcp && set -a && . ./.env && set +a && exec npx tsx src/index.ts"
+      ]
+    }
+  }
+}

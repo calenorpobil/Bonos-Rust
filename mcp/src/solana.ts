@@ -6,13 +6,15 @@ import {
   Transaction,
   VersionedTransaction,
 } from "@solana/web3.js";
-import {
+import anchorPkg, {
   AnchorProvider,
   Program,
-  BN,
   Idl,
   Wallet,
 } from "@coral-xyz/anchor";
+// `BN` no se expone como named export del CJS de anchor bajo ESM; se toma del
+// import por defecto (module.exports) para evitar "does not provide an export named 'BN'".
+const { BN } = anchorPkg;
 import {
   TOKEN_PROGRAM_ID,
   ASSOCIATED_TOKEN_PROGRAM_ID,
