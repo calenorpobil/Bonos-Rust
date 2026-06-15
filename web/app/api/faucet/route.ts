@@ -1,7 +1,12 @@
 // POST /api/faucet — entrega SOL y (opcional) stablecoin desde la cuenta
 // especial del servidor. Incluye un límite anti-abuso por dirección.
 import { NextRequest, NextResponse } from "next/server";
-import { LAMPORTS_PER_SOL } from "@solana/web3.js";
+import {
+  LAMPORTS_PER_SOL,
+  SystemProgram,
+  Transaction,
+  sendAndConfirmTransaction,
+} from "@solana/web3.js";
 import {
   getOrCreateAssociatedTokenAccount,
   transferChecked,
@@ -14,6 +19,10 @@ import {
 } from "@/lib/server-solana";
 
 const SOL_AMOUNT = Number(process.env.FAUCET_SOL_AMOUNT || 2);
+// "airdrop" (localnet, ilimitado) o "transfer" (devnet: envía SOL desde la
+// cuenta del faucet, que debes fondear una vez). En devnet requestAirdrop
+// está muy limitado y falla con 429.
+const SOL_SOURCE = (process.env.FAUCET_SOL_SOURCE || "airdrop").toLowerCase();
 const STABLE_AMOUNT = Number(process.env.FAUCET_STABLE_AMOUNT || 10000);
 const RATE_LIMIT = Number(process.env.FAUCET_RATE_LIMIT || 3);
 const RATE_WINDOW = Number(process.env.FAUCET_RATE_WINDOW || 3600) * 1000;
@@ -47,14 +56,28 @@ export async function POST(req: NextRequest) {
     }
 
     const connection = getServerConnection();
+    const lamports = Math.round(SOL_AMOUNT * LAMPORTS_PER_SOL);
 
-    // 1) SOL: airdrop directo (validador local).
-    const solSig = await connection.requestAirdrop(
-      recipient,
-      SOL_AMOUNT * LAMPORTS_PER_SOL
-    );
-    const bh = await connection.getLatestBlockhash();
-    await connection.confirmTransaction({ signature: solSig, ...bh }, "confirmed");
+    // 1) SOL: airdrop directo (localnet) o transferencia desde el faucet (devnet).
+    let solSig: string;
+    if (SOL_SOURCE === "transfer") {
+      const faucet = getFaucetKeypair();
+      const tx = new Transaction().add(
+        SystemProgram.transfer({
+          fromPubkey: faucet.publicKey,
+          toPubkey: recipient,
+          lamports,
+        })
+      );
+      solSig = await sendAndConfirmTransaction(connection, tx, [faucet]);
+    } else {
+      solSig = await connection.requestAirdrop(recipient, lamports);
+      const bh = await connection.getLatestBlockhash();
+      await connection.confirmTransaction(
+        { signature: solSig, ...bh },
+        "confirmed"
+      );
+    }
 
     // 2) Stablecoin (opcional): transferencia desde la ATA del faucet.
     let tokenSignature: string | undefined;
