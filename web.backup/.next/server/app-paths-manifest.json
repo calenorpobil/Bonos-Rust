@@ -1,0 +1,4 @@
+{
+  "/api/tokens/route": "app/api/tokens/route.js",
+  "/cupones/page": "app/cupones/page.js"
+}

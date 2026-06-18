@@ -1,0 +1,204 @@
+﻿{
+  "address": "ApaCC2fkZHYkwxSFwBUf6n2P1gQSqMcy5TfyoBvTRvt7",
+  "metadata": {
+    "name": "bon_program",
+    "version": "0.1.0",
+    "spec": "0.1.0",
+    "description": "Marketplace de bonos con escrow vía PDA y compra atómica"
+  },
+  "instructions": [
+    {
+      "name": "initialize_bond_listing",
+      "discriminator": [118, 61, 4, 60, 127, 72, 85, 152],
+      "accounts": [
+        { "name": "issuer", "writable": true, "signer": true },
+        { "name": "bond_mint" },
+        { "name": "payment_mint" },
+        { "name": "issuer_bond_ata", "writable": true },
+        { "name": "listing", "writable": true },
+        { "name": "escrow", "writable": true },
+        { "name": "token_program", "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA" },
+        { "name": "associated_token_program", "address": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL" },
+        { "name": "system_program", "address": "11111111111111111111111111111111" }
+      ],
+      "args": [
+        { "name": "quantity", "type": "u64" },
+        { "name": "price_per_bond", "type": "u64" }
+      ]
+    },
+    {
+      "name": "add_inventory",
+      "discriminator": [26, 201, 141, 49, 14, 113, 191, 232],
+      "accounts": [
+        { "name": "issuer", "writable": true, "signer": true },
+        { "name": "bond_mint" },
+        { "name": "listing", "writable": true },
+        { "name": "issuer_bond_ata", "writable": true },
+        { "name": "escrow", "writable": true },
+        { "name": "token_program", "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA" }
+      ],
+      "args": [
+        { "name": "quantity", "type": "u64" }
+      ]
+    },
+    {
+      "name": "purchase_bond",
+      "discriminator": [68, 255, 195, 198, 213, 74, 108, 200],
+      "accounts": [
+        { "name": "buyer", "writable": true, "signer": true },
+        { "name": "issuer", "writable": true },
+        { "name": "bond_mint" },
+        { "name": "payment_mint" },
+        { "name": "listing", "writable": true },
+        { "name": "escrow", "writable": true },
+        { "name": "buyer_bond_ata", "writable": true },
+        { "name": "buyer_payment_ata", "writable": true },
+        { "name": "issuer_payment_ata", "writable": true },
+        { "name": "token_program", "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA" },
+        { "name": "associated_token_program", "address": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL" },
+        { "name": "system_program", "address": "11111111111111111111111111111111" }
+      ],
+      "args": [
+        { "name": "quantity", "type": "u64" }
+      ]
+    },
+    {
+      "name": "update_price",
+      "discriminator": [61, 34, 117, 155, 75, 34, 123, 208],
+      "accounts": [
+        { "name": "issuer", "signer": true },
+        { "name": "listing", "writable": true }
+      ],
+      "args": [
+        { "name": "new_price", "type": "u64" }
+      ]
+    },
+    {
+      "name": "cancel_listing",
+      "discriminator": [41, 183, 50, 232, 230, 233, 157, 70],
+      "accounts": [
+        { "name": "issuer", "writable": true, "signer": true },
+        { "name": "bond_mint" },
+        { "name": "listing", "writable": true },
+        { "name": "escrow", "writable": true },
+        { "name": "issuer_bond_ata", "writable": true },
+        { "name": "token_program", "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA" }
+      ],
+      "args": []
+    }
+  ],
+  "accounts": [
+    {
+      "name": "BondListing",
+      "discriminator": [135, 98, 128, 138, 66, 33, 132, 226]
+    }
+  ],
+  "events": [
+    {
+      "name": "ListingCreated",
+      "discriminator": [94, 164, 167, 255, 246, 186, 12, 96]
+    },
+    {
+      "name": "InventoryAdded",
+      "discriminator": [221, 128, 90, 101, 243, 43, 216, 209]
+    },
+    {
+      "name": "BondPurchased",
+      "discriminator": [161, 142, 150, 141, 70, 250, 182, 137]
+    },
+    {
+      "name": "PriceUpdated",
+      "discriminator": [154, 72, 87, 150, 246, 230, 23, 217]
+    },
+    {
+      "name": "ListingCancelled",
+      "discriminator": [11, 46, 163, 10, 103, 80, 139, 194]
+    }
+  ],
+  "errors": [
+    { "code": 6000, "name": "ListingInactive", "msg": "El listado no está activo o no tiene bonos depositados" },
+    { "code": 6001, "name": "InsufficientStock", "msg": "Stock insuficiente: la cantidad solicitada supera la disponible" },
+    { "code": 6002, "name": "Unauthorized", "msg": "Operación no autorizada: solo el emisor puede gestionar el listado" },
+    { "code": 6003, "name": "MathOverflow", "msg": "Desbordamiento aritmético" },
+    { "code": 6004, "name": "InvalidQuantity", "msg": "La cantidad debe ser mayor que cero" },
+    { "code": 6005, "name": "InvalidPrice", "msg": "El precio debe ser mayor que cero" },
+    { "code": 6006, "name": "InvalidBondMint", "msg": "El mint del bono no coincide con el del listado" },
+    { "code": 6007, "name": "InvalidPaymentMint", "msg": "El mint de pago no coincide con el del listado" }
+  ],
+  "types": [
+    {
+      "name": "BondListing",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          { "name": "issuer", "type": "pubkey" },
+          { "name": "bond_mint", "type": "pubkey" },
+          { "name": "payment_mint", "type": "pubkey" },
+          { "name": "price_per_bond", "type": "u64" },
+          { "name": "available", "type": "u64" },
+          { "name": "bump", "type": "u8" },
+          { "name": "active", "type": "bool" }
+        ]
+      }
+    },
+    {
+      "name": "ListingCreated",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          { "name": "listing", "type": "pubkey" },
+          { "name": "issuer", "type": "pubkey" },
+          { "name": "bond_mint", "type": "pubkey" },
+          { "name": "payment_mint", "type": "pubkey" },
+          { "name": "quantity", "type": "u64" },
+          { "name": "price_per_bond", "type": "u64" }
+        ]
+      }
+    },
+    {
+      "name": "InventoryAdded",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          { "name": "listing", "type": "pubkey" },
+          { "name": "quantity", "type": "u64" },
+          { "name": "available", "type": "u64" }
+        ]
+      }
+    },
+    {
+      "name": "BondPurchased",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          { "name": "listing", "type": "pubkey" },
+          { "name": "buyer", "type": "pubkey" },
+          { "name": "quantity", "type": "u64" },
+          { "name": "total_price", "type": "u64" },
+          { "name": "remaining", "type": "u64" }
+        ]
+      }
+    },
+    {
+      "name": "PriceUpdated",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          { "name": "listing", "type": "pubkey" },
+          { "name": "old_price", "type": "u64" },
+          { "name": "new_price", "type": "u64" }
+        ]
+      }
+    },
+    {
+      "name": "ListingCancelled",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          { "name": "listing", "type": "pubkey" },
+          { "name": "returned", "type": "u64" }
+        ]
+      }
+    }
+  ]
+}

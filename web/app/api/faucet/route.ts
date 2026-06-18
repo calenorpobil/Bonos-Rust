@@ -27,19 +27,23 @@ const STABLE_AMOUNT = Number(process.env.FAUCET_STABLE_AMOUNT || 10000);
 const RATE_LIMIT = Number(process.env.FAUCET_RATE_LIMIT || 3);
 const RATE_WINDOW = Number(process.env.FAUCET_RATE_WINDOW || 3600) * 1000;
 
-// Límite simple en memoria (proceso): dirección -> timestamps.
+// Límite simple en memoria (proceso): dirección -> timestamps de entregas
+// completadas. Solo se registran peticiones exitosas, de modo que los
+// intentos fallidos no consumen el cupo de la ventana temporal.
 const hits = new Map<string, number[]>();
 
 function rateLimited(address: string): boolean {
   const now = Date.now();
   const list = (hits.get(address) || []).filter((t) => now - t < RATE_WINDOW);
-  if (list.length >= RATE_LIMIT) {
-    hits.set(address, list);
-    return true;
-  }
+  hits.set(address, list);
+  return list.length >= RATE_LIMIT;
+}
+
+function recordHit(address: string): void {
+  const now = Date.now();
+  const list = (hits.get(address) || []).filter((t) => now - t < RATE_WINDOW);
   list.push(now);
   hits.set(address, list);
-  return false;
 }
 
 export async function POST(req: NextRequest) {
@@ -108,6 +112,9 @@ export async function POST(req: NextRequest) {
         mintInfo.decimals
       );
     }
+
+    // Solo ahora, con la entrega confirmada, consumimos cupo de la ventana.
+    recordHit(addr);
 
     return NextResponse.json({ solSignature: solSig, tokenSignature });
   } catch (e: any) {

@@ -4,7 +4,7 @@ import { Connection, Keypair, PublicKey } from "@solana/web3.js";
 import { RPC_URL } from "./constants";
 
 export function getServerConnection(): Connection {
-  return new Connection(RPC_URL, "confirmed");
+  return new Connection(process.env.SERVER_RPC_URL || RPC_URL, "confirmed");
 }
 
 /** Carga la Keypair del faucet desde FAUCET_SECRET_KEY (array JSON de bytes). */

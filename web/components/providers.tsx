@@ -19,7 +19,7 @@ export function Providers({ children }: { children: ReactNode }) {
   const wallets = useMemo<Adapter[]>(() => [], []);
 
   return (
-    <ConnectionProvider endpoint={endpoint}>
+    <ConnectionProvider endpoint={endpoint} config={{ commitment: "confirmed", wsEndpoint: process.env.NEXT_PUBLIC_WS_URL || "wss://api.devnet.solana.com" }}>
       <WalletProvider wallets={wallets} autoConnect>
         <WalletModalProvider>{children}</WalletModalProvider>
       </WalletProvider>
