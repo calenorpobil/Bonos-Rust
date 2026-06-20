@@ -14,6 +14,7 @@ import {
   getMinimumBalanceForRentExemptMint,
   createInitializeMint2Instruction,
   createAssociatedTokenAccountInstruction,
+  createAssociatedTokenAccountIdempotentInstruction,
   createMintToInstruction,
   createTransferCheckedInstruction,
   getAssociatedTokenAddressSync,
@@ -22,6 +23,7 @@ import {
   TokenInvalidAccountOwnerError,
 } from "@solana/spl-token";
 import { toBaseUnits } from "./format";
+import { createMetadataInstruction } from "./metadata";
 
 /** Wallet del adapter capaz de enviar transacciones (incl. firmantes extra). */
 export interface WalletSender {
@@ -63,14 +65,23 @@ export async function getTokenBalance(
 }
 
 /**
- * Crea un nuevo mint (autoridad = wallet conectada) y acuña `supply` a la ATA
- * de la wallet. Devuelve la dirección del mint.
+ * Crea un nuevo mint (autoridad = wallet conectada), acuña `supply` a la ATA de
+ * la wallet y escribe la metadata Metaplex (nombre/símbolo) on-chain en la misma
+ * transacción. Devuelve la dirección del mint.
+ *
+ * Si se pasa `faucetFund`, además crea la ATA del faucet (idempotente) y le
+ * acuña `amount` tokens EXTRA en la misma transacción. Esto es lo que permite
+ * que el faucet reparta la stablecoin recién creada: sin esto su ATA tendría
+ * saldo 0 y `transferChecked` reventaría con el Token error 0x1. Como `payer`
+ * es la mint authority, este fondeo no reduce el supply del creador.
  */
 export async function createToken(
   connection: Connection,
   wallet: WalletSender,
   decimals: number,
-  supply: number
+  supply: number,
+  meta: { name: string; symbol: string; uri?: string },
+  faucetFund?: { owner: PublicKey; amount: number }
 ): Promise<PublicKey> {
   if (!wallet.publicKey) throw new Error("Wallet no conectada");
   const payer = wallet.publicKey;
@@ -93,8 +104,39 @@ export async function createToken(
       ata,
       payer,
       toBaseUnits(supply, decimals)
-    )
+    ),
+    // El nombre/símbolo quedan on-chain; el creador (mint authority) lo firma.
+    createMetadataInstruction({
+      mint: mintKp.publicKey,
+      mintAuthority: payer,
+      payer,
+      name: meta.name,
+      symbol: meta.symbol,
+      uri: meta.uri,
+    })
   );
+
+  // Fondeo opcional del faucet: ATA del faucet + acuñación extra a su nombre.
+  if (faucetFund && faucetFund.amount > 0) {
+    const faucetAta = getAssociatedTokenAddressSync(
+      mintKp.publicKey,
+      faucetFund.owner
+    );
+    tx.add(
+      createAssociatedTokenAccountIdempotentInstruction(
+        payer,
+        faucetAta,
+        faucetFund.owner,
+        mintKp.publicKey
+      ),
+      createMintToInstruction(
+        mintKp.publicKey,
+        faucetAta,
+        payer,
+        toBaseUnits(faucetFund.amount, decimals)
+      )
+    );
+  }
 
   const sig = await wallet.sendTransaction(tx, connection, { signers: [mintKp] });
   await confirm(connection, sig);

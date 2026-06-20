@@ -8,6 +8,7 @@ import { Button, Card, Field, Input, Spinner, Stat, Badge } from "@/components/u
 import { useProgram } from "@/lib/useProgram";
 import {
   fetchAllListings,
+  fetchListingByBond,
   initializeListing,
   addInventory,
   purchaseBond,
@@ -41,11 +42,12 @@ export default function MarketplacePage() {
 
   const refresh = useCallback(async () => {
     try {
-      const [tk, ls] = await Promise.all([
-        listTokens(),
-        program ? fetchAllListings(program) : Promise.resolve([]),
-      ]);
+      const tk = await listTokens();
       setTokens(tk);
+      const bonds = tk
+        .filter((t) => t.kind === "bono")
+        .map((t) => ({ mint: t.mint, issuer: t.creator }));
+      const ls = program ? await fetchAllListings(program, bonds) : [];
       setListings(ls);
     } catch (e: any) {
       setMsg({ ok: false, text: e.message });
@@ -121,13 +123,39 @@ function CreateListing({ program, bonds, stablecoins, wallet, busy, setBusy, set
       if (!program || !wallet.publicKey) throw new Error("Conecta tu wallet");
       if (!bondMint || !paymentMint) throw new Error("Selecciona bono y stablecoin");
       const pay = stablecoins.find((s: TokenDoc) => s.mint === paymentMint);
-      await initializeListing(program, wallet.publicKey, {
-        bondMint: new PublicKey(bondMint),
-        paymentMint: new PublicKey(paymentMint),
-        quantity: new BN(qty),
-        pricePerBond: toBN(price, pay?.decimals ?? 2),
-      });
-      setMsg({ ok: true, text: "Listado creado y bonos depositados en escrow." });
+      const issuer = wallet.publicKey;
+      const mint = new PublicKey(bondMint);
+      const priceBn = toBN(price, pay?.decimals ?? 2);
+
+      // El programa usa `init` para la PDA del listado, así que re-inicializar
+      // un listado existente falla ("account already in use"). Si ya existe
+      // (activo, o agotado sin cancelar), añadimos inventario en su lugar.
+      const existing = await fetchListingByBond(program, issuer, mint);
+      if (existing) {
+        await addInventory(program, issuer, mint, new BN(qty));
+        // `add_inventory` no toca el precio: si difiere, lo actualizamos para
+        // reflejar lo introducido. (La stablecoin de pago no se puede cambiar.)
+        let extra = "";
+        if (!existing.pricePerBond.eq(priceBn)) {
+          await updatePrice(program, issuer, mint, priceBn);
+          extra = " Precio actualizado.";
+        }
+        if (existing.paymentMint.toBase58() !== paymentMint) {
+          extra += " (La stablecoin de pago del listado existente no cambia.)";
+        }
+        setMsg({
+          ok: true,
+          text: `Ya existía un listado para este bono: se añadieron ${qty} bonos al inventario.${extra}`,
+        });
+      } else {
+        await initializeListing(program, issuer, {
+          bondMint: mint,
+          paymentMint: new PublicKey(paymentMint),
+          quantity: new BN(qty),
+          pricePerBond: priceBn,
+        });
+        setMsg({ ok: true, text: "Listado creado y bonos depositados en escrow." });
+      }
       onDone();
     } catch (e: any) {
       setMsg({ ok: false, text: e.message });

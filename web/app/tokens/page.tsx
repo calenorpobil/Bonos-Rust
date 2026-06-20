@@ -3,11 +3,17 @@
 import { useEffect, useState } from "react";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { Button, Card, Field, Input, Spinner, Stat } from "@/components/ui";
+import { PublicKey } from "@solana/web3.js";
 import { createToken } from "@/lib/solana";
 import { listTokens, saveToken } from "@/lib/api";
 import { computeBondMetrics } from "@/lib/bonds";
 import { fmt, shortAddr } from "@/lib/format";
-import { STABLE_DECIMALS, BOND_DECIMALS } from "@/lib/constants";
+import {
+  STABLE_DECIMALS,
+  BOND_DECIMALS,
+  FAUCET_PUBKEY,
+  FAUCET_FUND_DEFAULT,
+} from "@/lib/constants";
 import type { TokenDoc } from "@/lib/types";
 
 export default function TokensPage() {
@@ -20,6 +26,7 @@ export default function TokensPage() {
   // Stablecoin
   const [scName, setScName] = useState("EuroCC");
   const [scSupply, setScSupply] = useState(1_000_000);
+  const [scFaucetFund, setScFaucetFund] = useState(FAUCET_FUND_DEFAULT);
 
   // Bono
   const [bName, setBName] = useState("BonoDeuda 2029");
@@ -51,12 +58,26 @@ export default function TokensPage() {
     setMsg(null);
     try {
       ensureWallet();
-      const mint = await createToken(connection, wallet, STABLE_DECIMALS, scSupply);
+      const symbol = scName.toUpperCase().slice(0, 6);
+      // Si hay faucet configurado, le acuñamos saldo extra al crear la
+      // stablecoin para que pueda repartirla (si no, su ATA tendría 0).
+      const faucetFund =
+        FAUCET_PUBKEY && scFaucetFund > 0
+          ? { owner: new PublicKey(FAUCET_PUBKEY), amount: scFaucetFund }
+          : undefined;
+      const mint = await createToken(
+        connection,
+        wallet,
+        STABLE_DECIMALS,
+        scSupply,
+        { name: scName, symbol },
+        faucetFund
+      );
       await saveToken({
         mint: mint.toBase58(),
         kind: "stablecoin",
         name: scName,
-        symbol: scName.toUpperCase().slice(0, 6),
+        symbol,
         decimals: STABLE_DECIMALS,
         supply: scSupply,
         creator: wallet.publicKey!.toBase58(),
@@ -76,7 +97,10 @@ export default function TokensPage() {
     setMsg(null);
     try {
       ensureWallet();
-      const mint = await createToken(connection, wallet, BOND_DECIMALS, bSupply);
+      const mint = await createToken(connection, wallet, BOND_DECIMALS, bSupply, {
+        name: bName,
+        symbol: "BONO",
+      });
       await saveToken({
         mint: mint.toBase58(),
         kind: "bono",
@@ -124,6 +148,19 @@ export default function TokensPage() {
               onChange={(e) => setScSupply(Number(e.target.value))}
             />
           </Field>
+          {FAUCET_PUBKEY ? (
+            <Field label="Fondear faucet (cantidad)">
+              <Input
+                type="number"
+                value={scFaucetFund}
+                onChange={(e) => setScFaucetFund(Number(e.target.value))}
+              />
+            </Field>
+          ) : (
+            <p className="text-xs text-amber-600">
+              NEXT_PUBLIC_FAUCET_PUBKEY no configurada: el faucet no recibirá saldo.
+            </p>
+          )}
           <p className="text-xs text-slate-500">Decimales: {STABLE_DECIMALS}</p>
           <Button onClick={onCreateStable} disabled={busy !== null}>
             {busy === "stable" ? <Spinner /> : "Crear stablecoin"}

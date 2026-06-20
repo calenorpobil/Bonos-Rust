@@ -199,15 +199,49 @@ export async function fetchListing(
   )) as BondListingAccount;
 }
 
-/** Lee todos los listados del programa. */
+/**
+ * Lee el listado de un bono por (emisor, bono); devuelve `null` si la PDA no
+ * existe todavía. Útil para decidir entre `initialize_bond_listing` (nuevo) y
+ * `add_inventory` (ya existe): el programa usa `init`, así que re-inicializar
+ * una PDA existente revienta con "account already in use".
+ */
+export async function fetchListingByBond(
+  program: Program<Idl>,
+  issuer: PublicKey,
+  bondMint: PublicKey
+): Promise<BondListingAccount | null> {
+  const [pda] = deriveListingPda(issuer, bondMint);
+  return (await (program.account as any).bondListing.fetchNullable(
+    pda
+  )) as BondListingAccount | null;
+}
+
+/**
+ * Lee los listados de un conjunto conocido de bonos (mint + emisor) derivando
+ * sus PDAs y leyéndolas con getMultipleAccounts (`fetchMultiple`).
+ *
+ * Evita `bondListing.all()` (getProgramAccounts), que escanea todas las cuentas
+ * del programa y está bloqueado en el tier gratuito de Alchemy. La lista de
+ * bonos conocidos vive en Mongo, donde `creator` es el emisor del listado.
+ */
 export async function fetchAllListings(
-  program: Program<Idl>
+  program: Program<Idl>,
+  bonds: { mint: string; issuer: string }[]
 ): Promise<ListingView[]> {
-  const all = await (program.account as any).bondListing.all();
-  return all.map((a: any) => ({
-    address: a.publicKey.toBase58(),
-    ...(a.account as BondListingAccount),
-  }));
+  if (bonds.length === 0) return [];
+  const pdas = bonds.map(
+    ({ mint, issuer }) =>
+      deriveListingPda(new PublicKey(issuer), new PublicKey(mint))[0]
+  );
+  const accounts: (BondListingAccount | null)[] = await (
+    program.account as any
+  ).bondListing.fetchMultiple(pdas);
+
+  const out: ListingView[] = [];
+  accounts.forEach((acc, i) => {
+    if (acc) out.push({ address: pdas[i].toBase58(), ...acc });
+  });
+  return out;
 }
 
 export { BN, PublicKey };
