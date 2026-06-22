@@ -1,6 +1,13 @@
 // Helpers de Solana solo-servidor (faucet). Cargan la clave del faucet desde
 // la variable de entorno y operan con el SDK clásico usando un Keypair.
-import { Connection, Keypair, PublicKey } from "@solana/web3.js";
+import {
+  Connection,
+  Keypair,
+  PublicKey,
+  Transaction,
+  Signer,
+  TransactionSignature,
+} from "@solana/web3.js";
 import { RPC_URL } from "./constants";
 
 export function getServerConnection(): Connection {
@@ -18,6 +25,46 @@ export function getFaucetKeypair(): Keypair {
     throw new Error("FAUCET_SECRET_KEY debe ser un array JSON de bytes");
   }
   return Keypair.fromSecretKey(Uint8Array.from(secret));
+}
+
+/**
+ * Firma, envía y confirma una transacción SIN usar WebSocket.
+ *
+ * `sendAndConfirmTransaction` confirma vía `signatureSubscribe` (WebSocket), que
+ * en este entorno falla (RPC Alchemy sin WS y `bufferutil` roto en `ws`). Aquí
+ * confirmamos por sondeo de `getSignatureStatuses`, que solo usa HTTP.
+ */
+export async function sendAndConfirmNoWs(
+  connection: Connection,
+  tx: Transaction,
+  signers: Signer[],
+  { timeoutMs = 60_000, pollMs = 1_500 }: { timeoutMs?: number; pollMs?: number } = {}
+): Promise<TransactionSignature> {
+  const { blockhash, lastValidBlockHeight } = await connection.getLatestBlockhash("confirmed");
+  tx.recentBlockhash = blockhash;
+  tx.lastValidBlockHeight = lastValidBlockHeight;
+  tx.feePayer = signers[0].publicKey;
+  tx.sign(...signers);
+
+  const sig = await connection.sendRawTransaction(tx.serialize(), {
+    preflightCommitment: "confirmed",
+  });
+
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const { value } = await connection.getSignatureStatuses([sig]);
+    const st = value[0];
+    if (st?.err) {
+      throw new Error(`Transacción ${sig} falló: ${JSON.stringify(st.err)}`);
+    }
+    if (st && (st.confirmationStatus === "confirmed" || st.confirmationStatus === "finalized")) {
+      return sig;
+    }
+    if (Date.now() > deadline) {
+      throw new Error(`Timeout confirmando ${sig}`);
+    }
+    await new Promise((r) => setTimeout(r, pollMs));
+  }
 }
 
 /** Valida y parsea una dirección base58. Lanza si es inválida. */

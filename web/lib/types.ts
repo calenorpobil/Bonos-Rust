@@ -57,4 +57,8 @@ export interface CouponPaymentDoc {
   breakdown: CouponBreakdown[];
   signatures: string[]; // una por lote
   createdAt: string; // ISO
+  // Solo en pagos generados por el runner automático (reloj simulado):
+  // índice 1-based del cupón anual pagado. Permite no pagar dos veces el mismo.
+  couponIndex?: number;
+  auto?: boolean; // pagado por la tesorería del servidor
 }

@@ -22,7 +22,7 @@ import {
   TokenAccountNotFoundError,
   TokenInvalidAccountOwnerError,
 } from "@solana/spl-token";
-import { toBaseUnits } from "./format";
+import { toBaseUnits, fromBaseUnits } from "./format";
 import { createMetadataInstruction } from "./metadata";
 
 /** Wallet del adapter capaz de enviar transacciones (incl. firmantes extra). */
@@ -230,6 +230,39 @@ export async function payCoupons(
     signatures.push(sig);
   }
   return signatures;
+}
+
+/** Saldo legible de un token concreto para un owner. */
+export interface OwnedTokenBalance {
+  mint: string;
+  name: string;
+  symbol: string;
+  decimals: number;
+  amount: number; // cantidad legible
+}
+
+/**
+ * Lee en paralelo el saldo (legible) de la wallet para una lista de tokens.
+ * Tolera ATAs inexistentes (saldo 0). Útil para mostrar todas las stablecoins
+ * que posee la cuenta conectada.
+ */
+export async function getTokenBalances(
+  connection: Connection,
+  owner: PublicKey,
+  tokens: { mint: string; name: string; symbol?: string; decimals: number }[]
+): Promise<OwnedTokenBalance[]> {
+  return Promise.all(
+    tokens.map(async (t) => {
+      const raw = await getTokenBalance(connection, new PublicKey(t.mint), owner);
+      return {
+        mint: t.mint,
+        name: t.name,
+        symbol: t.symbol || t.name,
+        decimals: t.decimals,
+        amount: fromBaseUnits(raw, t.decimals),
+      };
+    })
+  );
 }
 
 /** Balance de SOL en SOL (no lamports). */

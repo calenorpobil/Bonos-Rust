@@ -4,7 +4,8 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { WalletMultiButton } from "@solana/wallet-adapter-react-ui";
-import { getSolBalance } from "@/lib/solana";
+import { getSolBalance, getTokenBalances, type OwnedTokenBalance } from "@/lib/solana";
+import { listTokens } from "@/lib/api";
 import { fmt, shortAddr } from "@/lib/format";
 
 const NAV = [
@@ -20,6 +21,7 @@ export function Header() {
   const { connection } = useConnection();
   const { publicKey } = useWallet();
   const [sol, setSol] = useState<number | null>(null);
+  const [stables, setStables] = useState<OwnedTokenBalance[] | null>(null);
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
@@ -30,11 +32,20 @@ export function Header() {
     let active = true;
     if (!publicKey) {
       setSol(null);
+      setStables(null);
       return;
     }
     const load = async () => {
       const b = await getSolBalance(connection, publicKey);
       if (active) setSol(b);
+      try {
+        const tokens = await listTokens();
+        const stablecoins = tokens.filter((t) => t.kind === "stablecoin");
+        const balances = await getTokenBalances(connection, publicKey, stablecoins);
+        if (active) setStables(balances);
+      } catch {
+        if (active) setStables([]);
+      }
     };
     load();
     const id = setInterval(load, 8000);
@@ -43,6 +54,9 @@ export function Header() {
       clearInterval(id);
     };
   }, [connection, publicKey]);
+
+  // Solo las stablecoins con saldo positivo (las que realmente "tiene").
+  const ownedStables = (stables || []).filter((s) => s.amount > 0);
 
   return (
     <header className="sticky top-0 z-10 border-b border-slate-200 bg-white/80 backdrop-blur">
@@ -63,10 +77,21 @@ export function Header() {
         </nav>
         <div className="ml-auto flex items-center gap-3">
           {mounted && publicKey && (
-            <div className="hidden text-right sm:block">
-              <div className="text-xs text-slate-500">{shortAddr(publicKey.toBase58())}</div>
-              <div className="text-sm font-semibold">
-                {sol === null ? "…" : `${fmt(sol, 4)} SOL`}
+            <div className="hidden items-center gap-2 sm:flex">
+              {ownedStables.map((s) => (
+                <span
+                  key={s.mint}
+                  title={s.name}
+                  className="rounded-md bg-emerald-50 px-2 py-1 text-xs font-semibold text-emerald-700"
+                >
+                  {fmt(s.amount, s.decimals)} {s.symbol}
+                </span>
+              ))}
+              <div className="text-right">
+                <div className="text-xs text-slate-500">{shortAddr(publicKey.toBase58())}</div>
+                <div className="text-sm font-semibold">
+                  {sol === null ? "…" : `${fmt(sol, 4)} SOL`}
+                </div>
               </div>
             </div>
           )}

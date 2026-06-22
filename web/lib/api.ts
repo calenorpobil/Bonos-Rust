@@ -68,4 +68,24 @@ export function saveCoupon(c: CouponPaymentDoc) {
   });
 }
 
+export interface RunCouponsResult {
+  asOf: string;
+  paid: {
+    bondMint: string;
+    bondName: string;
+    couponIndex: number;
+    recipients: number;
+    totalPaid: number;
+  }[];
+  skipped: { bondMint: string; reason: string }[];
+}
+
+/** Ejecuta (tesorería del servidor) los cupones vencidos a fecha `asOf`. */
+export function runDueCoupons(asOf: string) {
+  return jsonFetch<RunCouponsResult>("/api/coupons/run", {
+    method: "POST",
+    body: JSON.stringify({ asOf }),
+  });
+}
+
 export type { CouponBreakdown };

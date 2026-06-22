@@ -7,12 +7,15 @@ import { Card, Stat, Badge } from "@/components/ui";
 import { getTokenBalance } from "@/lib/solana";
 import { listTokens, listPurchases, listHolders, listCoupons } from "@/lib/api";
 import { fmt, fromBaseUnits, shortAddr } from "@/lib/format";
+import { couponSchedule } from "@/lib/bonds";
+import { useSimulatedNow } from "@/lib/clock";
 import type { TokenDoc, PurchaseDoc, HolderDoc, CouponPaymentDoc } from "@/lib/types";
 
 export default function MisBonosPage() {
   const { connection } = useConnection();
   const { publicKey } = useWallet();
   const me = publicKey?.toBase58();
+  const now = useSimulatedNow();
 
   const [tokens, setTokens] = useState<TokenDoc[]>([]);
   const [purchases, setPurchases] = useState<PurchaseDoc[]>([]);
@@ -56,6 +59,13 @@ export default function MisBonosPage() {
 
   useEffect(() => {
     load();
+  }, [load]);
+
+  // Tras pagar cupones (reloj simulado), refrescar saldos y cupones recibidos.
+  useEffect(() => {
+    const onPaid = () => load();
+    window.addEventListener("coupons-paid", onPaid);
+    return () => window.removeEventListener("coupons-paid", onPaid);
   }, [load]);
 
   if (!me) {
@@ -103,19 +113,51 @@ export default function MisBonosPage() {
       <Card className="space-y-3">
         <h2 className="font-semibold">Compras realizadas</h2>
         {purchases.length === 0 && <p className="text-sm text-slate-500">Sin compras.</p>}
-        <div className="divide-y text-sm">
-          {purchases.map((p) => (
-            <div key={p.signature} className="flex items-center justify-between py-2">
-              <span>{tokenByMint.get(p.bondMint)?.name || shortAddr(p.bondMint)}</span>
-              <span className="text-slate-500">
-                {p.quantity} × {fmt(p.pricePerBond)} = {fmt(p.totalPaid)}
-              </span>
-              <code className="text-xs text-slate-400" title={p.signature}>
-                {shortAddr(p.signature)}
-              </code>
+        {purchases.length > 0 && (
+          <div className="divide-y text-sm">
+            <div className="grid grid-cols-[1.5fr_1.5fr_1.2fr_1fr_1fr] gap-2 py-2 text-xs font-medium text-slate-400">
+              <span>Bono</span>
+              <span>Importe</span>
+              <span>Próximo pago</span>
+              <span>Pendientes</span>
+              <span className="text-right">Firma</span>
             </div>
-          ))}
-        </div>
+            {purchases.map((p) => {
+              const token = tokenByMint.get(p.bondMint);
+              const schedule =
+                token?.fechaVencimiento && token.duracionAnios
+                  ? couponSchedule(new Date(token.fechaVencimiento), token.duracionAnios, now)
+                  : null;
+              return (
+                <div
+                  key={p.signature}
+                  className="grid grid-cols-[1.5fr_1.5fr_1.2fr_1fr_1fr] items-center gap-2 py-2"
+                >
+                  <span>{token?.name || shortAddr(p.bondMint)}</span>
+                  <span className="text-slate-500">
+                    {p.quantity} × {fmt(p.pricePerBond)} = {fmt(p.totalPaid)}
+                  </span>
+                  <span className="text-slate-500">
+                    {schedule?.nextPaymentDate
+                      ? schedule.nextPaymentDate.toLocaleDateString("es-ES")
+                      : schedule
+                      ? "Vencido"
+                      : "—"}
+                  </span>
+                  <span className="text-slate-500">
+                    {schedule ? `${schedule.pendingPayments} de ${schedule.totalPayments}` : "—"}
+                  </span>
+                  <code
+                    className="text-right text-xs text-slate-400"
+                    title={p.signature}
+                  >
+                    {shortAddr(p.signature)}
+                  </code>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </Card>
 
       {/* Cupones */}
