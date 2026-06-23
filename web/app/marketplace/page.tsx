@@ -19,6 +19,7 @@ import {
 import { getTokenBalance } from "@/lib/solana";
 import { listTokens, savePurchase } from "@/lib/api";
 import { fmt, fromBaseUnits, shortAddr, toBN } from "@/lib/format";
+import { useSimulatedNow } from "@/lib/clock";
 import type { TokenDoc } from "@/lib/types";
 
 export default function MarketplacePage() {
@@ -261,6 +262,14 @@ function ListingCard({
   const available = Number(l.available.toString());
   const priceLegible = fromBaseUnits(l.pricePerBond, paymentDecimals);
 
+  // Un bono vencido (fecha simulada ≥ vencimiento) ya devolvió nominal + prima
+  // en su último cupón: está muerto y no debe poder comprarse. Comprar a mitad
+  // de vida sí se permite (los bonos nuevos cobran los cupones futuros).
+  const now = useSimulatedNow();
+  const matured = bondMeta?.fechaVencimiento
+    ? now.getTime() >= new Date(bondMeta.fechaVencimiento).getTime()
+    : false;
+
   const [buyQty, setBuyQty] = useState(1);
   const [newPrice, setNewPrice] = useState(priceLegible);
   const [addQty, setAddQty] = useState(50);
@@ -271,6 +280,7 @@ function ListingCard({
     try {
       if (!program || !wallet.publicKey) throw new Error("Conecta tu wallet");
       if (!l.active) throw new Error("Listado inactivo");
+      if (matured) throw new Error("Este bono ha vencido: ya no se puede comprar");
       if (buyQty <= 0 || buyQty > available) throw new Error("Cantidad fuera de stock");
 
       // Validación previa de saldo de stablecoin.
@@ -332,7 +342,13 @@ function ListingCard({
     <Card className="space-y-3">
       <div className="flex items-center justify-between">
         <h3 className="font-semibold">{bondMeta?.name || shortAddr(l.bondMint.toBase58())}</h3>
-        {l.active ? <Badge color="green">Activo</Badge> : <Badge color="red">Inactivo</Badge>}
+        {matured ? (
+          <Badge color="red">Vencido</Badge>
+        ) : l.active ? (
+          <Badge color="green">Activo</Badge>
+        ) : (
+          <Badge color="red">Inactivo</Badge>
+        )}
       </div>
       <div className="grid grid-cols-3 gap-2">
         <Stat label="Disponible" value={available} />
@@ -341,20 +357,27 @@ function ListingCard({
       </div>
 
       {!isIssuer ? (
-        <div className="flex items-end gap-2">
-          <Field label="Cantidad">
-            <Input
-              type="number"
-              min={1}
-              max={available}
-              value={buyQty}
-              onChange={(e) => setBuyQty(Number(e.target.value))}
-            />
-          </Field>
-          <Button onClick={onBuy} disabled={busy !== null || !l.active}>
-            {busy === l.address + ":buy" ? <Spinner /> : "Comprar"}
-          </Button>
-        </div>
+        matured ? (
+          <p className="text-sm text-red-600">
+            Bono vencido: ya no admite compras (devolvió nominal + prima en su
+            último cupón).
+          </p>
+        ) : (
+          <div className="flex items-end gap-2">
+            <Field label="Cantidad">
+              <Input
+                type="number"
+                min={1}
+                max={available}
+                value={buyQty}
+                onChange={(e) => setBuyQty(Number(e.target.value))}
+              />
+            </Field>
+            <Button onClick={onBuy} disabled={busy !== null || !l.active}>
+              {busy === l.address + ":buy" ? <Spinner /> : "Comprar"}
+            </Button>
+          </div>
+        )
       ) : (
         <div className="space-y-2 rounded-lg bg-slate-50 p-3">
           <p className="text-xs font-medium text-slate-500">Gestión del emisor</p>

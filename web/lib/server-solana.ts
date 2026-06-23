@@ -28,28 +28,14 @@ export function getFaucetKeypair(): Keypair {
 }
 
 /**
- * Firma, envía y confirma una transacción SIN usar WebSocket.
- *
- * `sendAndConfirmTransaction` confirma vía `signatureSubscribe` (WebSocket), que
- * en este entorno falla (RPC Alchemy sin WS y `bufferutil` roto en `ws`). Aquí
- * confirmamos por sondeo de `getSignatureStatuses`, que solo usa HTTP.
+ * Confirma una firma ya enviada SIN usar WebSocket, sondeando
+ * `getSignatureStatuses` (solo HTTP). Lanza si falla o expira el timeout.
  */
-export async function sendAndConfirmNoWs(
+export async function confirmSignatureNoWs(
   connection: Connection,
-  tx: Transaction,
-  signers: Signer[],
+  sig: TransactionSignature,
   { timeoutMs = 60_000, pollMs = 1_500 }: { timeoutMs?: number; pollMs?: number } = {}
 ): Promise<TransactionSignature> {
-  const { blockhash, lastValidBlockHeight } = await connection.getLatestBlockhash("confirmed");
-  tx.recentBlockhash = blockhash;
-  tx.lastValidBlockHeight = lastValidBlockHeight;
-  tx.feePayer = signers[0].publicKey;
-  tx.sign(...signers);
-
-  const sig = await connection.sendRawTransaction(tx.serialize(), {
-    preflightCommitment: "confirmed",
-  });
-
   const deadline = Date.now() + timeoutMs;
   for (;;) {
     const { value } = await connection.getSignatureStatuses([sig]);
@@ -65,6 +51,32 @@ export async function sendAndConfirmNoWs(
     }
     await new Promise((r) => setTimeout(r, pollMs));
   }
+}
+
+/**
+ * Firma, envía y confirma una transacción SIN usar WebSocket.
+ *
+ * `sendAndConfirmTransaction` confirma vía `signatureSubscribe` (WebSocket), que
+ * en este entorno falla (RPC Alchemy sin WS y `bufferutil` roto en `ws`). Aquí
+ * confirmamos por sondeo de `getSignatureStatuses`, que solo usa HTTP.
+ */
+export async function sendAndConfirmNoWs(
+  connection: Connection,
+  tx: Transaction,
+  signers: Signer[],
+  opts: { timeoutMs?: number; pollMs?: number } = {}
+): Promise<TransactionSignature> {
+  const { blockhash, lastValidBlockHeight } = await connection.getLatestBlockhash("confirmed");
+  tx.recentBlockhash = blockhash;
+  tx.lastValidBlockHeight = lastValidBlockHeight;
+  tx.feePayer = signers[0].publicKey;
+  tx.sign(...signers);
+
+  const sig = await connection.sendRawTransaction(tx.serialize(), {
+    preflightCommitment: "confirmed",
+  });
+
+  return confirmSignatureNoWs(connection, sig, opts);
 }
 
 /** Valida y parsea una dirección base58. Lanza si es inválida. */

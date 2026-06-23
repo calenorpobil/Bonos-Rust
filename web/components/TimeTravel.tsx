@@ -3,57 +3,38 @@
 //
 // Permite avanzar el reloj simulado (lib/clock) para probar el calendario de
 // cupones sin esperar tiempo real: avanza días/meses/años y observa cómo
-// cambian "próximo pago" y "pagos pendientes" en Mis bonos, y paga los cupones
-// que vayan venciendo desde la página de Cupones.
+// cambian "próximo pago" y "pagos pendientes" en Mis bonos. El reloj NO paga
+// cupones: solo cambia la fecha simulada. El pago lo ejecuta el emisor a mano
+// desde la página de Cupones, una vez que el cupón ha vencido.
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   advanceDays,
   advanceMonths,
   advanceYears,
   getOffset,
   resetClock,
-  simulatedNow,
   useSimulatedNow,
 } from "@/lib/clock";
-import { runDueCoupons } from "@/lib/api";
 
 export function TimeTravel() {
   const now = useSimulatedNow();
   const [open, setOpen] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  // El offset vive en localStorage, así que solo existe en el cliente. Hasta
+  // que montamos, renderizamos la versión "neutra" (igual que el servidor) para
+  // evitar el desajuste de hidratación.
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+
   const offset = getOffset();
-  const active = offset !== 0;
+  const active = mounted && offset !== 0;
   const offsetDays = Math.round(offset / 86_400_000);
 
-  // Avanza el reloj y, acto seguido, paga (tesorería) los cupones que hayan
-  // vencido a la nueva fecha. Idempotente: solo paga lo que falte.
-  const bump = async (action: () => void) => {
-    action();
-    setBusy(true);
-    setMsg(null);
-    try {
-      const res = await runDueCoupons(simulatedNow().toISOString());
-      const n = res.paid.length;
-      const total = res.paid.reduce((s, p) => s + p.totalPaid, 0);
-      setMsg(
-        n > 0
-          ? { ok: true, text: `Pagados ${n} cupón(es): ${total.toFixed(2)} en total.` }
-          : { ok: true, text: "Sin cupones vencidos por pagar." }
-      );
-      // Avisa a la app para que refresque saldos / pendientes.
-      window.dispatchEvent(new Event("coupons-paid"));
-    } catch (e: any) {
-      setMsg({ ok: false, text: e.message || "Error pagando cupones" });
-    } finally {
-      setBusy(false);
-    }
-  };
-
+  // Solo avanza el reloj simulado: no paga cupones. Las vistas que dependen de
+  // la fecha (próximo pago, pendientes, botón "Pagar cupón") se recalculan
+  // solas porque escuchan el reloj con useSimulatedNow.
   const onReset = () => {
     resetClock();
-    setMsg(null);
   };
 
   return (
@@ -90,27 +71,25 @@ export function TimeTravel() {
 
           <div className="space-y-2">
             <div className="grid grid-cols-3 gap-1.5">
-              <Btn disabled={busy} onClick={() => bump(() => advanceDays(1))}>+1 día</Btn>
-              <Btn disabled={busy} onClick={() => bump(() => advanceMonths(1))}>+1 mes</Btn>
-              <Btn disabled={busy} onClick={() => bump(() => advanceYears(1))}>+1 año</Btn>
+              <Btn onClick={() => advanceDays(1)}>+1 día</Btn>
+              <Btn onClick={() => advanceMonths(1)}>+1 mes</Btn>
+              <Btn onClick={() => advanceYears(1)}>+1 año</Btn>
             </div>
             <div className="grid grid-cols-3 gap-1.5">
-              <Btn disabled={busy} onClick={() => bump(() => advanceDays(-1))}>−1 día</Btn>
-              <Btn disabled={busy} onClick={() => bump(() => advanceMonths(-1))}>−1 mes</Btn>
-              <Btn disabled={busy} onClick={() => bump(() => advanceYears(-1))}>−1 año</Btn>
+              <Btn onClick={() => advanceDays(-1)}>−1 día</Btn>
+              <Btn onClick={() => advanceMonths(-1)}>−1 mes</Btn>
+              <Btn onClick={() => advanceYears(-1)}>−1 año</Btn>
             </div>
           </div>
 
-          {busy && <p className="text-xs text-slate-500">Pagando cupones vencidos…</p>}
-          {msg && (
-            <p className={msg.ok ? "text-xs text-green-700" : "text-xs text-red-600"}>
-              {msg.text}
-            </p>
-          )}
+          <p className="text-xs text-slate-500">
+            El reloj solo cambia la fecha. El emisor paga los cupones vencidos
+            desde la página de Cupones.
+          </p>
 
           <button
             onClick={onReset}
-            disabled={!active || busy}
+            disabled={!active}
             className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium hover:bg-slate-100 disabled:opacity-40"
           >
             Volver al tiempo real

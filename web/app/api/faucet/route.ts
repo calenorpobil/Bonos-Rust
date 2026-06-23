@@ -5,17 +5,21 @@ import {
   LAMPORTS_PER_SOL,
   SystemProgram,
   Transaction,
-  sendAndConfirmTransaction,
 } from "@solana/web3.js";
 import {
-  getOrCreateAssociatedTokenAccount,
-  transferChecked,
+  getAssociatedTokenAddress,
+  getAccount,
   getMint,
+  createAssociatedTokenAccountInstruction,
+  createTransferCheckedInstruction,
+  TokenAccountNotFoundError,
 } from "@solana/spl-token";
 import {
   getServerConnection,
   getFaucetKeypair,
   parsePubkey,
+  sendAndConfirmNoWs,
+  confirmSignatureNoWs,
 } from "@/lib/server-solana";
 
 const SOL_AMOUNT = Number(process.env.FAUCET_SOL_AMOUNT || 2);
@@ -63,6 +67,8 @@ export async function POST(req: NextRequest) {
     const lamports = Math.round(SOL_AMOUNT * LAMPORTS_PER_SOL);
 
     // 1) SOL: airdrop directo (localnet) o transferencia desde el faucet (devnet).
+    // Toda confirmación es por sondeo HTTP (sin WebSocket): en este entorno el
+    // `signatureSubscribe` revienta (RPC sin WS y `bufferutil` roto en `ws`).
     let solSig: string;
     if (SOL_SOURCE === "transfer") {
       const faucet = getFaucetKeypair();
@@ -73,44 +79,53 @@ export async function POST(req: NextRequest) {
           lamports,
         })
       );
-      solSig = await sendAndConfirmTransaction(connection, tx, [faucet]);
+      solSig = await sendAndConfirmNoWs(connection, tx, [faucet]);
     } else {
       solSig = await connection.requestAirdrop(recipient, lamports);
-      const bh = await connection.getLatestBlockhash();
-      await connection.confirmTransaction(
-        { signature: solSig, ...bh },
-        "confirmed"
-      );
+      await confirmSignatureNoWs(connection, solSig);
     }
 
-    // 2) Stablecoin (opcional): transferencia desde la ATA del faucet.
+    // 2) Stablecoin (opcional): transferencia desde la ATA del faucet. Se
+    // construyen las instrucciones a mano (crear ATA destino si falta +
+    // transferChecked) para confirmar por HTTP, evitando los helpers de
+    // spl-token que confirman vía WebSocket.
     let tokenSignature: string | undefined;
     if (body.paymentMint) {
       const mint = parsePubkey(body.paymentMint, "paymentMint");
       const faucet = getFaucetKeypair();
       const mintInfo = await getMint(connection, mint);
-      const fromAta = await getOrCreateAssociatedTokenAccount(
-        connection,
-        faucet,
-        mint,
-        faucet.publicKey
+      const fromAta = await getAssociatedTokenAddress(mint, faucet.publicKey);
+      const toAta = await getAssociatedTokenAddress(mint, recipient);
+
+      const tx = new Transaction();
+      // Crea la ATA del destinatario solo si aún no existe.
+      try {
+        await getAccount(connection, toAta);
+      } catch (err) {
+        if (err instanceof TokenAccountNotFoundError) {
+          tx.add(
+            createAssociatedTokenAccountInstruction(
+              faucet.publicKey, // payer
+              toAta,
+              recipient,
+              mint
+            )
+          );
+        } else {
+          throw err;
+        }
+      }
+      tx.add(
+        createTransferCheckedInstruction(
+          fromAta,
+          mint,
+          toAta,
+          faucet.publicKey,
+          BigInt(Math.round(STABLE_AMOUNT * 10 ** mintInfo.decimals)),
+          mintInfo.decimals
+        )
       );
-      const toAta = await getOrCreateAssociatedTokenAccount(
-        connection,
-        faucet,
-        mint,
-        recipient
-      );
-      tokenSignature = await transferChecked(
-        connection,
-        faucet,
-        fromAta.address,
-        mint,
-        toAta.address,
-        faucet,
-        BigInt(Math.round(STABLE_AMOUNT * 10 ** mintInfo.decimals)),
-        mintInfo.decimals
-      );
+      tokenSignature = await sendAndConfirmNoWs(connection, tx, [faucet]);
     }
 
     // Solo ahora, con la entrega confirmada, consumimos cupo de la ventana.

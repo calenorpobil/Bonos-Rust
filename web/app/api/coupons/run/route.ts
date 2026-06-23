@@ -66,12 +66,22 @@ export async function POST(req: NextRequest) {
       const dueCount = dates.filter((d) => d <= asOf).length;
       if (dueCount === 0) continue;
 
-      // Cupones que ya pagó el runner para este bono (idempotencia).
-      const alreadyPaid = await ccol.countDocuments({
-        bondMint: bond.mint,
-        auto: true,
-      });
-      if (alreadyPaid >= dueCount) continue; // al día
+      // Cupones ya pagados para este bono (manuales o automáticos): no se
+      // vuelven a pagar. La verdad es el índice anual, venga de donde venga.
+      const paidDocs = await ccol
+        .find({ bondMint: bond.mint }, { projection: { couponIndex: 1, _id: 0 } })
+        .toArray();
+      const paidSet = new Set<number>(
+        paidDocs
+          .map((d) => (d as { couponIndex?: number }).couponIndex)
+          .filter((i): i is number => typeof i === "number")
+      );
+      // Índices vencidos (1…dueCount) que aún no se han pagado.
+      const dueUnpaid: number[] = [];
+      for (let idx = 1; idx <= dueCount; idx++) {
+        if (!paidSet.has(idx)) dueUnpaid.push(idx);
+      }
+      if (dueUnpaid.length === 0) continue; // al día
 
       // Tenedores actuales con saldo.
       const hs = (await hcol.find({ bondMint: bond.mint }).toArray()).filter(
@@ -118,8 +128,8 @@ export async function POST(req: NextRequest) {
       const interes = bond.interes || 0;
       const primaPct = bond.primaReembolso || 0;
 
-      // Pagar los cupones pendientes: índices alreadyPaid+1 … dueCount.
-      for (let idx = alreadyPaid + 1; idx <= dueCount; idx++) {
+      // Pagar los cupones vencidos pendientes.
+      for (const idx of dueUnpaid) {
         const isLast = idx === totalCupones;
         const perBondCoupon = (nominal * interes) / 100;
         const perBondExtra = isLast ? nominal + (nominal * primaPct) / 100 : 0;

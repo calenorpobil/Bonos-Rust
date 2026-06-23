@@ -7,7 +7,7 @@ import { Card, Stat, Badge } from "@/components/ui";
 import { getTokenBalance } from "@/lib/solana";
 import { listTokens, listPurchases, listHolders, listCoupons } from "@/lib/api";
 import { fmt, fromBaseUnits, shortAddr } from "@/lib/format";
-import { couponSchedule } from "@/lib/bonds";
+import { couponStatus } from "@/lib/bonds";
 import { useSimulatedNow } from "@/lib/clock";
 import type { TokenDoc, PurchaseDoc, HolderDoc, CouponPaymentDoc } from "@/lib/types";
 
@@ -28,6 +28,17 @@ export default function MisBonosPage() {
     tokens.forEach((t) => m.set(t.mint, t));
     return m;
   }, [tokens]);
+
+  // Índices de cupón ya pagados por cada bono (verdad para "pendientes").
+  const paidByBond = useMemo(() => {
+    const m = new Map<string, Set<number>>();
+    for (const c of coupons) {
+      if (typeof c.couponIndex !== "number") continue;
+      if (!m.has(c.bondMint)) m.set(c.bondMint, new Set());
+      m.get(c.bondMint)!.add(c.couponIndex);
+    }
+    return m;
+  }, [coupons]);
 
   const load = useCallback(async () => {
     if (!me) return;
@@ -124,9 +135,14 @@ export default function MisBonosPage() {
             </div>
             {purchases.map((p) => {
               const token = tokenByMint.get(p.bondMint);
-              const schedule =
+              const status =
                 token?.fechaVencimiento && token.duracionAnios
-                  ? couponSchedule(new Date(token.fechaVencimiento), token.duracionAnios, now)
+                  ? couponStatus(
+                      new Date(token.fechaVencimiento),
+                      token.duracionAnios,
+                      paidByBond.get(p.bondMint) ?? [],
+                      now
+                    )
                   : null;
               return (
                 <div
@@ -138,14 +154,14 @@ export default function MisBonosPage() {
                     {p.quantity} × {fmt(p.pricePerBond)} = {fmt(p.totalPaid)}
                   </span>
                   <span className="text-slate-500">
-                    {schedule?.nextPaymentDate
-                      ? schedule.nextPaymentDate.toLocaleDateString("es-ES")
-                      : schedule
-                      ? "Vencido"
+                    {status?.nextPaymentDate
+                      ? status.nextPaymentDate.toLocaleDateString("es-ES")
+                      : status
+                      ? "Completado"
                       : "—"}
                   </span>
                   <span className="text-slate-500">
-                    {schedule ? `${schedule.pendingPayments} de ${schedule.totalPayments}` : "—"}
+                    {status ? `${status.pendingPayments} de ${status.totalPayments}` : "—"}
                   </span>
                   <code
                     className="text-right text-xs text-slate-400"

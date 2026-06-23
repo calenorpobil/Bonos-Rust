@@ -35,10 +35,15 @@ export function couponForHolder(nominal: number, interes: number, bonds: number)
   return (nominal * interes * bonds) / 100;
 }
 
-export interface CouponSchedule {
+export interface CouponStatus {
   totalPayments: number; // nº total de cupones anuales del bono
-  pendingPayments: number; // cupones aún por pagar (fecha >= hoy)
-  nextPaymentDate: Date | null; // próxima fecha de pago, o null si ya venció
+  paidCount: number; // cupones ya pagados (según `paidIndices`)
+  pendingPayments: number; // cupones aún por pagar (total − pagados)
+  nextUnpaidIndex: number | null; // índice 1-based del próximo cupón sin pagar
+  nextPaymentDate: Date | null; // fecha de ese próximo cupón, o null si no queda ninguno
+  isNextDue: boolean; // el próximo cupón sin pagar ya venció (fecha <= now)
+  isLast: boolean; // el próximo cupón sin pagar es el último (devuelve nominal + prima)
+  dates: Date[]; // calendario completo de fechas de cupón
 }
 
 /**
@@ -61,19 +66,40 @@ export function couponDates(fechaVencimiento: Date, duracionAnios: number): Date
 }
 
 /**
- * Calendario de cupones anuales relativo a `now`: total, cuántos quedan
- * pendientes (fecha >= ahora) y la próxima fecha de pago.
+ * Estado de cupones de un bono según los cupones realmente pagados
+ * (`paidIndices`, índices 1-based ya abonados). A diferencia de un cálculo por
+ * fecha, esto refleja los pagos efectivos: cuántos cupones quedan pendientes,
+ * cuál es el siguiente sin pagar y si ya venció. Es la base del control que
+ * impide pagar dos veces el mismo cupón.
  */
-export function couponSchedule(
+export function couponStatus(
   fechaVencimiento: Date,
   duracionAnios: number,
+  paidIndices: Iterable<number>,
   now: Date = new Date()
-): CouponSchedule {
+): CouponStatus {
   const dates = couponDates(fechaVencimiento, duracionAnios);
-  const pending = dates.filter((d) => d >= now);
+  const total = dates.length;
+  const paid = new Set<number>();
+  for (const i of paidIndices) {
+    if (i >= 1 && i <= total) paid.add(i);
+  }
+  let nextUnpaidIndex: number | null = null;
+  for (let i = 1; i <= total; i++) {
+    if (!paid.has(i)) {
+      nextUnpaidIndex = i;
+      break;
+    }
+  }
+  const nextPaymentDate = nextUnpaidIndex ? dates[nextUnpaidIndex - 1] : null;
   return {
-    totalPayments: dates.length,
-    pendingPayments: pending.length,
-    nextPaymentDate: pending[0] ?? null,
+    totalPayments: total,
+    paidCount: paid.size,
+    pendingPayments: total - paid.size,
+    nextUnpaidIndex,
+    nextPaymentDate,
+    isNextDue: nextPaymentDate ? nextPaymentDate <= now : false,
+    isLast: nextUnpaidIndex === total,
+    dates,
   };
 }

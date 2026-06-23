@@ -5,33 +5,44 @@ import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { PublicKey } from "@solana/web3.js";
 import { Button, Card, Field, Spinner, Stat } from "@/components/ui";
 import { payCoupons, getTokenBalance, CouponRecipient } from "@/lib/solana";
-import { listTokens, listHolders, saveCoupon } from "@/lib/api";
-import { couponForHolder } from "@/lib/bonds";
+import { listTokens, listHolders, listCoupons, saveCoupon } from "@/lib/api";
+import { couponForHolder, couponStatus } from "@/lib/bonds";
+import { useSimulatedNow } from "@/lib/clock";
 import { fmt, fromBaseUnits, shortAddr } from "@/lib/format";
 import type { TokenDoc, HolderDoc } from "@/lib/types";
 
 export default function CuponesPage() {
   const { connection } = useConnection();
   const wallet = useWallet();
+  const now = useSimulatedNow();
   const [tokens, setTokens] = useState<TokenDoc[]>([]);
   const [bondMint, setBondMint] = useState("");
   const [paymentMint, setPaymentMint] = useState("");
   const [holders, setHolders] = useState<HolderDoc[]>([]);
-  const [incluirNominal, setIncluirNominal] = useState(false);
+  const [paidIndices, setPaidIndices] = useState<number[]>([]);
+  const [reloadKey, setReloadKey] = useState(0);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const me = wallet.publicKey?.toBase58();
 
   useEffect(() => {
     listTokens().then(setTokens).catch(() => {});
   }, []);
 
+  // Si cambia la wallet conectada, descartamos la selección anterior: esta
+  // página es del emisor, y un bono elegido con otra wallet ya no aplica.
+  // Sin esto, la nueva wallet heredaría la selección y podría firmar el pago.
+  useEffect(() => {
+    setBondMint("");
+    setPaymentMint("");
+    setMsg(null);
+  }, [me]);
+
   // Bonos emitidos por la wallet conectada.
   const myBonds = useMemo(
-    () =>
-      tokens.filter(
-        (t) => t.kind === "bono" && t.creator === wallet.publicKey?.toBase58()
-      ),
-    [tokens, wallet.publicKey]
+    () => tokens.filter((t) => t.kind === "bono" && t.creator === me),
+    [tokens, me]
   );
   const stablecoins = tokens.filter((t) => t.kind === "stablecoin");
   const bond = tokens.find((t) => t.mint === bondMint);
@@ -40,10 +51,34 @@ export default function CuponesPage() {
   useEffect(() => {
     if (!bondMint) {
       setHolders([]);
+      setPaidIndices([]);
       return;
     }
     listHolders(bondMint).then(setHolders).catch(() => {});
-  }, [bondMint]);
+    listCoupons(bondMint)
+      .then((cs) =>
+        setPaidIndices(
+          cs
+            .map((c) => c.couponIndex)
+            .filter((i): i is number => typeof i === "number")
+        )
+      )
+      .catch(() => {});
+  }, [bondMint, reloadKey]);
+
+  // Estado de cupones del bono: cuál toca pagar, cuántos quedan, si es el último.
+  const status = useMemo(() => {
+    if (!bond?.fechaVencimiento || !bond.duracionAnios) return null;
+    return couponStatus(
+      new Date(bond.fechaVencimiento),
+      bond.duracionAnios,
+      paidIndices,
+      now
+    );
+  }, [bond, paidIndices, now]);
+
+  // En el último cupón se devuelve además nominal + prima de reembolso.
+  const incluirNominal = status?.isLast ?? false;
 
   // Desglose de pago por tenedor.
   const breakdown = useMemo<CouponRecipient[]>(() => {
@@ -68,7 +103,24 @@ export default function CuponesPage() {
     try {
       if (!wallet.publicKey) throw new Error("Conecta tu wallet");
       if (!bond || !payment) throw new Error("Selecciona bono y stablecoin");
+      // Solo el emisor del bono paga (y paga desde su propio saldo). Evita que,
+      // tras cambiar de wallet, otra cuenta firme el pago de un bono ajeno.
+      if (bond.creator !== wallet.publicKey.toBase58()) {
+        throw new Error("Solo el emisor del bono puede pagar sus cupones");
+      }
       if (breakdown.length === 0) throw new Error("No hay tenedores registrados");
+      if (!status || status.nextUnpaidIndex === null) {
+        throw new Error("Todos los cupones de este bono ya están pagados");
+      }
+      if (!status.isNextDue) {
+        throw new Error(
+          `El cupón #${status.nextUnpaidIndex} aún no ha vencido` +
+            (status.nextPaymentDate
+              ? ` (vence ${status.nextPaymentDate.toLocaleDateString("es-ES")})`
+              : "")
+        );
+      }
+      const couponIndex = status.nextUnpaidIndex;
 
       // Validar balance del emisor.
       const bal = await getTokenBalance(connection, new PublicKey(paymentMint), wallet.publicKey);
@@ -93,9 +145,14 @@ export default function CuponesPage() {
           .filter((h) => h.quantity > 0)
           .map((h, i) => ({ owner: h.owner, bonds: h.quantity, amount: breakdown[i].amount })),
         signatures: sigs,
+        couponIndex,
         createdAt: new Date().toISOString(),
       });
-      setMsg({ ok: true, text: `Cupones pagados en ${sigs.length} lote(s).` });
+      setReloadKey((k) => k + 1); // refresca cupones pagados → recalcula el control
+      setMsg({
+        ok: true,
+        text: `Cupón #${couponIndex} pagado en ${sigs.length} lote(s).`,
+      });
     } catch (e: any) {
       setMsg({ ok: false, text: e.message });
     } finally {
@@ -107,8 +164,9 @@ export default function CuponesPage() {
     <div className="space-y-6">
       <h1 className="text-2xl font-bold">Pago de cupones</h1>
       <p className="text-slate-600">
-        El emisor paga el cupón a todos los tenedores: nominal × interés × nº de bonos. En el último
-        año puede devolver también el nominal y la prima de reembolso.
+        El emisor paga el cupón a todos los tenedores: nominal × interés × nº de bonos. Cada cupón
+        anual se paga una sola vez (control de pagos pendientes); el último devuelve también el
+        nominal y la prima de reembolso.
       </p>
 
       <Card className="space-y-4">
@@ -143,14 +201,38 @@ export default function CuponesPage() {
           </Field>
         </div>
 
-        <label className="flex items-center gap-2 text-sm">
-          <input
-            type="checkbox"
-            checked={incluirNominal}
-            onChange={(e) => setIncluirNominal(e.target.checked)}
-          />
-          Último año: devolver nominal + prima de reembolso
-        </label>
+        {bond && status && (
+          <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm">
+            {status.nextUnpaidIndex === null ? (
+              <p className="font-medium text-green-700">
+                Todos los cupones de este bono ({status.totalPayments}) están pagados.
+              </p>
+            ) : (
+              <div className="space-y-1">
+                <p>
+                  Próximo cupón a pagar:{" "}
+                  <span className="font-medium">
+                    #{status.nextUnpaidIndex} de {status.totalPayments}
+                  </span>
+                  {status.nextPaymentDate && (
+                    <span className="text-slate-500">
+                      {" "}· vence {status.nextPaymentDate.toLocaleDateString("es-ES")}
+                      {!status.isNextDue && " (aún no vencido)"}
+                    </span>
+                  )}
+                </p>
+                <p className="text-slate-500">
+                  Pagados {status.paidCount} · pendientes {status.pendingPayments}
+                </p>
+                {status.isLast && (
+                  <p className="text-amber-700">
+                    Último cupón: incluye nominal + prima de reembolso.
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+        )}
 
         <div className="grid grid-cols-3 gap-2">
           <Stat label="Tenedores" value={breakdown.length} />
@@ -172,8 +254,24 @@ export default function CuponesPage() {
           </div>
         )}
 
-        <Button onClick={onPay} disabled={busy || breakdown.length === 0}>
-          {busy ? <Spinner /> : "Pagar cupones"}
+        <Button
+          onClick={onPay}
+          disabled={
+            busy ||
+            breakdown.length === 0 ||
+            status?.nextUnpaidIndex == null ||
+            (status != null && !status.isNextDue)
+          }
+        >
+          {busy ? (
+            <Spinner />
+          ) : status?.nextUnpaidIndex == null && bond ? (
+            "Cupones al día"
+          ) : status != null && !status.isNextDue ? (
+            "Cupón aún no vencido"
+          ) : (
+            "Pagar cupón"
+          )}
         </Button>
         {msg && (
           <p className={msg.ok ? "text-sm text-green-700" : "text-sm text-red-600"}>{msg.text}</p>
