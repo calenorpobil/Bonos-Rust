@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 import { Providers } from "@/components/providers";
 import { Header } from "@/components/Header";
+import { BalancePanel } from "@/components/BalancePanel";
 import { TimeTravel } from "@/components/TimeTravel";
 
 export const metadata: Metadata = {
@@ -16,7 +17,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body>
         <Providers>
           <Header />
-          <main className="mx-auto max-w-6xl px-4 py-8">{children}</main>
+          <div className="mx-auto flex max-w-6xl gap-6 px-4 py-8">
+            <main className="min-w-0 flex-1">{children}</main>
+            <BalancePanel />
+          </div>
           <TimeTravel />
         </Providers>
       </body>

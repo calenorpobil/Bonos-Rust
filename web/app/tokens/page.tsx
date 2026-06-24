@@ -5,7 +5,7 @@ import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { Button, Card, Field, Input, Spinner, Stat } from "@/components/ui";
 import { PublicKey } from "@solana/web3.js";
 import { createToken } from "@/lib/solana";
-import { listTokens, saveToken } from "@/lib/api";
+import { listTokens, saveToken, deleteToken } from "@/lib/api";
 import { computeBondMetrics } from "@/lib/bonds";
 import { fmt, shortAddr } from "@/lib/format";
 import {
@@ -84,6 +84,29 @@ export default function TokensPage() {
         createdAt: new Date().toISOString(),
       });
       setMsg({ ok: true, text: `Stablecoin creada: ${mint.toBase58()}` });
+      refresh();
+    } catch (e: any) {
+      setMsg({ ok: false, text: e.message });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const onDelete = async (t: TokenDoc) => {
+    if (
+      !confirm(
+        `¿Borrar "${t.name}" del catálogo?\n\nSe eliminarán también sus compras, holders y cupones registrados. El mint seguirá existiendo en devnet (no se puede borrar de la cadena).`
+      )
+    )
+      return;
+    setBusy(`del:${t.mint}`);
+    setMsg(null);
+    try {
+      const r = await deleteToken(t.mint);
+      setMsg({
+        ok: true,
+        text: `Borrado "${t.name}": ${r.deleted.tokens} token, ${r.deleted.purchases} compras, ${r.deleted.holders} holders, ${r.deleted.couponPayments} cupones.`,
+      });
       refresh();
     } catch (e: any) {
       setMsg({ ok: false, text: e.message });
@@ -212,8 +235,8 @@ export default function TokensPage() {
         {tokens.length === 0 && <p className="text-sm text-slate-500">Aún no hay tokens.</p>}
         <div className="divide-y">
           {tokens.map((t) => (
-            <div key={t.mint} className="flex items-center justify-between py-2 text-sm">
-              <div>
+            <div key={t.mint} className="flex items-center justify-between gap-3 py-2 text-sm">
+              <div className="min-w-0">
                 <span className="font-medium">{t.name}</span>{" "}
                 <span className="text-slate-400">({t.kind})</span>
                 {t.kind === "bono" && (
@@ -223,9 +246,18 @@ export default function TokensPage() {
                   </span>
                 )}
               </div>
-              <code className="text-xs text-slate-500" title={t.mint}>
-                {shortAddr(t.mint, 6)}
-              </code>
+              <div className="flex shrink-0 items-center gap-3">
+                <code className="text-xs text-slate-500" title={t.mint}>
+                  {shortAddr(t.mint, 6)}
+                </code>
+                <button
+                  onClick={() => onDelete(t)}
+                  disabled={busy !== null}
+                  className="text-xs text-red-600 hover:underline disabled:opacity-50"
+                >
+                  {busy === `del:${t.mint}` ? "Borrando…" : "Borrar"}
+                </button>
+              </div>
             </div>
           ))}
         </div>

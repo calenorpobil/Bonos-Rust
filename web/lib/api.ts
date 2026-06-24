@@ -37,6 +37,13 @@ export function saveToken(token: TokenDoc) {
     body: JSON.stringify(token),
   });
 }
+/** Borra el token y, en cascada, sus compras, holders y pagos de cupón. */
+export function deleteToken(mint: string) {
+  return jsonFetch<{
+    mint: string;
+    deleted: { tokens: number; purchases: number; holders: number; couponPayments: number };
+  }>(`/api/tokens?mint=${encodeURIComponent(mint)}`, { method: "DELETE" });
+}
 
 // --- Compras ---
 export function listPurchases(buyer?: string) {
